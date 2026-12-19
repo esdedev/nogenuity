@@ -17,6 +17,7 @@ pub const FULL: Model = Model {
     collection: 0,
     feature_reports: false,
     caps: Caps {
+        fixed_eq: false,
         surround: true,
         sidetone: true,
         mic_mute_status: true,

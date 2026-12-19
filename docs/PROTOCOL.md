@@ -323,6 +323,42 @@ the battery, so a voltage log over a full discharge is the way there. Its voltag
 charging, by about 0.24 mV per mA on one unit, so the percentage isn't reliable while the cable is in: it
 jumped from 81 % to 99 % within about 20 s of plugging in.
 
+## Cloud III S Wireless
+
+The 2.4 GHz receivers `03F0:02CC` and `03F0:06BE` use 64-byte HID output reports on interface 3,
+usage page `0x01C0`, usage 1 (`Col05` on Windows). Requests are `0C 02 03 <access> 00 <opcode>`
+followed by arguments and zero padding. Access is `01` for reads and `00` for writes. Read replies
+echo the six-byte header on the interrupt endpoint. The value starts at byte 6.
+Nogenuity uses the 2.4 GHz dongle for this model. The headset's USB-C cable can remain connected
+for charging during use.
+
+| Setting | Read opcode | Write opcode | Value |
+| --- | --- | --- | --- |
+| Headset link | `02` | | `02` when connected |
+| Mic mute | `04` | | `01` when muted |
+| Battery | `06` | | Percentage (`FF` when unavailable) |
+| Mic monitoring | `16` | `0D` | `00` off, `01` on |
+| Mic monitoring level (`02CC`) | `45` | `44` | Signed byte. Every setting from −6 through +6 was confirmed by reading it back on firmware `4122`, with mic monitoring both enabled and disabled. |
+| Voice prompts | `14` | `0B` | `00` off, `01` on |
+| Charging | `48` | | `00` discharging, `01` charging, `02` full |
+| Auto power-off | `4B` | `4A` | Big-endian seconds. `0000` means Never. An older NGENUITY version sent `7AC0` for Never, which Nogenuity also recognizes on read. |
+| EQ band gain | | `5F` | Zero-based band index, signed big-endian gain in hundredths of a dB, and a depop flag set on the last band of a full curve. |
+
+The EQ has ten fixed bands from 32 Hz to 16 kHz. Nogenuity limits gain to ±8 dB. The protocol exposes
+write commands for the gains. On first use, Nogenuity leaves the headset's curve alone until you adjust
+a band or choose a preset. The first manual edit starts from flat, and a dragged band is applied on
+release. Nogenuity saves the curve separately from parametric EQ and resends it on reconnect or wake.
+
+On Linux, the receiver can stop forwarding headset replies after USB enumeration. Kernels with the
+[Cloud III S Wireless USB fix](https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux/+/3f761cd67111a493baad50186d4661134858afe9)
+apply it automatically. If your kernel supports quirk `r` but lacks the device fix, add
+`usbcore.quirks=03f0:02cc:r` (or `usbcore.quirks=03f0:06be:r` for the other receiver) to the kernel
+command line. Boot with that setting, then unplug and replug the receiver to power-cycle it.
+The parameter toggles the quirk, so omit it on kernels that already apply the fix.
+
+References: [Cloud III S protocol captures](https://github.com/Tomlacko/cloud3s-web-control/blob/main/docs/PROTOCOL.md)
+and [HeadsetControl](https://github.com/Sapd/HeadsetControl/blob/master/lib/devices/hyperx_cloud_3s_wireless.hpp).
+
 ## Game / chat balance
 
 There is no known command to set the balance on this model; the balance is done by the box's buttons.

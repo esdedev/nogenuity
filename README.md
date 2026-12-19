@@ -1,6 +1,6 @@
 # Nogenuity
 
-**Open control for HyperX headsets on Windows and Linux — no NGENUITY needed.** Tested on the Cloud Alpha S; [a dozen more models](#supported-hardware) are in as experimental, especially the ones HyperX's new NGENUITY no longer supports.
+**Open control for HyperX headsets on Windows and Linux — no NGENUITY needed.** Tested on the Cloud Alpha S and the Cloud III S Wireless. See the [hardware table](#supported-hardware) for support by model and operating system.
 
 > Nogenuity is an independent community project, not made or endorsed by HyperX or HP. See [Disclaimer](#disclaimer).
 
@@ -12,9 +12,9 @@
 
 - **Adapts to the headset you plug in**: it finds the model by its USB ID and shows only what that model
   can do.
-- **Equalizer** — 10-band parametric EQ with a live response curve: drag points, mouse wheel for Q,
-  double-click for 0 dB. Comes with 9 presets: Flat, Bass, Footsteps, Voice, Music, Movies, Bright, Warm
-  and Soft.
+- **Equalizer** with nine presets. Drag a band to change its gain and double-click to reset it to 0 dB.
+  The Cloud III S Wireless uses ten fixed frequencies. Parametric models also let you move band
+  frequencies and adjust Q with the mouse wheel.
 - **7.1 surround** and **mic monitoring** (sidetone) switches.
 - **Battery and charging** in the header on wireless models, and **HEADSET OFF** when only the USB dongle
   is there.
@@ -47,6 +47,7 @@ the headset directly, using the protocol documented in [docs/PROTOCOL.md](docs/P
 | HyperX Cloud Flight Wireless | `0951:16C4`, `0951:1723`, `03F0:0E90` | — | — | Battery and charging, headset off |
 | HyperX Cloud Stinger Core Wireless | `0951:170B` | — | ⚠️ | Battery and charging, headset off |
 | HyperX Cloud III Wireless | `03F0:0C9D`, `03F0:05B7`, `03F0:0E9D`, `03F0:06B7` | — | — | Battery and charging, mic mute status, mic monitoring and its level, auto power-off, headset off |
+| HyperX Cloud III S Wireless (2.4 GHz dongle) | `03F0:02CC`, `03F0:06BE` | ✔ (`02CC`), — (`06BE`) | — | 10-band onboard EQ, battery and charging, mic mute status, mic monitoring and its level (`02CC`), auto power-off, voice prompts, headset off. See [Linux USB support](docs/PROTOCOL.md#cloud-iii-s-wireless). |
 | HyperX Cloud II Core Wireless | `03F0:0995`, `03F0:069F` | — | — | Battery and charging, mic mute status, mic monitoring and its level, auto power-off, headset off |
 | HyperX Cloud Stinger 2 Wireless | `03F0:0D93` | — | — | Battery and charging, mic monitoring, auto power-off, headset off |
 | HyperX Cloud III (wired) | `03F0:089D`, `03F0:03CC`, `03F0:0ACE` | — | — | Mic monitoring and its level |
@@ -154,7 +155,8 @@ cargo build --release
 
 ## Notes
 
-- The EQ only works while **7.1 is on** (it runs inside the surround DSP); the app reminds you.
+- On headsets that run the EQ inside their surround DSP, the app prompts you to turn on **7.1**.
+  The Cloud III S Wireless EQ works independently of spatial audio.
 - Settings and logs (`settings.txt`, `hid.log`, `crash.log`) live in `%APPDATA%\Nogenuity` on Windows
   and `~/.config/nogenuity` on Linux.
 - If the control box ever stops answering, the app recovers it on its own (see

@@ -48,7 +48,7 @@ use windows_numerics::Vector2;
 use crate::audio::GameChat;
 use crate::balance::Move;
 use crate::backend::{Backend, Cmd, Event};
-use crate::eq::{self, F_MAX, F_MIN, GAIN_LIMIT, PRESETS, Q_MAX, Q_MIN};
+use crate::eq::{self, F_MAX, F_MIN, FIXED_GAIN_LIMIT, GAIN_LIMIT, Q_MAX, Q_MIN};
 use crate::devices::{self, Band, Model, Status};
 use crate::i18n::t;
 use crate::layout::{self, auto_off_chips, level_share, level_text, Frame, Layout, Rect, AUTO_OFF_GAP, HEADSET_ROW_TOP};
@@ -163,7 +163,7 @@ enum Hit {
 enum Drag {
     None,
     Balance,
-    Band(usize),
+    Band(usize, Option<Band>),
     SidetoneLevel,
 }
 
@@ -472,6 +472,7 @@ impl App {
 
     /// A model connected: show its cards, and remember it for the next start.
     fn set_model(&mut self, model: &'static Model) {
+        self.cancel_fixed_eq_drag();
         self.model = Some(model);
         if self.settings.set_model(model.name) {
             self.update_on_connect();
@@ -561,6 +562,7 @@ impl App {
                     self.status = None;
                     self.log = t().connect_headset.into();
                     self.cancel_level_drag();
+                    self.cancel_fixed_eq_drag();
                 }
                 Event::Hung => {
                     self.conn = Conn::Hung;
@@ -633,18 +635,24 @@ impl App {
     }
 
     fn set_band(&mut self, i: usize, band: Band) {
-        self.settings.eq[i] = band;
-        self.settings.preset = None;
-        self.backend.band(i, band);
+        let fixed = self.layout.fixed_eq;
+        if !self.settings.set_eq_band(fixed, i, band) {
+            return;
+        }
         self.eq_changed();
+        if fixed {
+            self.backend.send(Cmd::Eq { bands: self.settings.eq_bands(fixed).into_owned(), fixed });
+        } else {
+            self.backend.band(i, band);
+        }
     }
 
     fn apply_preset(&mut self, i: usize) {
-        self.settings.eq = PRESETS[i].to_vec();
-        self.settings.preset = Some(i);
+        let fixed = self.layout.fixed_eq;
+        self.settings.set_preset(fixed, i);
         self.sel = None;
-        self.backend.send(Cmd::Eq(self.settings.eq.clone()));
         self.eq_changed();
+        self.backend.send(Cmd::Eq { bands: self.settings.eq_bands(fixed).into_owned(), fixed });
     }
 
     fn set_surround(&mut self, on: bool) {
@@ -706,8 +714,14 @@ impl App {
         self.status.and_then(|s| s.voice_prompts).or(self.settings.voice_prompts).unwrap_or(false)
     }
 
-    /// End of a drag (on release or on losing the mouse): the volume is sent then.
-    fn end_drag(&mut self) {
+    fn cancel_fixed_eq_drag(&mut self) {
+        if self.layout.fixed_eq && matches!(self.drag, Drag::Band(..)) {
+            self.end_drag(false);
+        }
+    }
+
+    /// End of a drag. Fixed EQ and mic monitoring gain are sent after a drag.
+    fn end_drag(&mut self, released: bool) {
         match std::mem::replace(&mut self.drag, Drag::None) {
             Drag::None => return,
             Drag::SidetoneLevel => {
@@ -715,7 +729,8 @@ impl App {
                     self.set_sidetone_level(level);
                 }
             }
-            Drag::Balance | Drag::Band(_) => self.schedule_save(),
+            Drag::Band(i, Some(band)) if released => self.set_band(i, band),
+            Drag::Balance | Drag::Band(..) => self.schedule_save(),
         }
         unsafe {
             let _ = ReleaseCapture();
@@ -727,7 +742,7 @@ impl App {
     fn cancel_level_drag(&mut self) {
         if self.drag == Drag::SidetoneLevel {
             self.level_drag = None;
-            self.end_drag();
+            self.end_drag(false);
         }
     }
 
@@ -746,7 +761,7 @@ impl App {
     fn nearest_band(&self, x: f32, y: f32) -> Option<usize> {
         let g = self.graph();
         self.settings
-            .eq
+            .eq_bands(self.layout.fixed_eq)
             .iter()
             .enumerate()
             .map(|(i, b)| (i, (g.fx(b.0) - x).hypot(g.gy(b.1) - y)))
@@ -766,12 +781,16 @@ impl App {
                 let t = ((x - slider.x0) / (slider.x1 - slider.x0)).clamp(0.0, 1.0);
                 self.set_balance((t * 200.0 - 100.0).round() as i32);
             }
-            Drag::Band(i) => {
-                let (_, _, q, kind) = self.settings.eq[i];
+            Drag::Band(i, _) => {
+                let fixed = self.layout.fixed_eq;
+                let band = self.settings.eq_bands(fixed)[i];
                 let graph = self.graph();
-                let f = graph.xf(x).round();
-                let g = ((graph.yg(y) * 2.0).round() / 2.0).clamp(-GAIN_LIMIT, GAIN_LIMIT);
-                self.set_band(i, (f, g, q, kind));
+                let band = eq::dragged_band(band, fixed, graph.xf(x), graph.yg(y));
+                if fixed {
+                    self.drag = Drag::Band(i, Some(band));
+                } else {
+                    self.set_band(i, band);
+                }
             }
             Drag::SidetoneLevel => {
                 let bar = self.level_bar;
@@ -826,10 +845,10 @@ impl App {
                 self.sel = self.nearest_band(x, y);
                 if let Some(i) = self.sel {
                     if double {
-                        let (f, _, q, k) = self.settings.eq[i];
+                        let (f, _, q, k) = self.settings.eq_bands(self.layout.fixed_eq)[i];
                         self.set_band(i, (f, 0.0, q, k));
                     } else {
-                        self.drag = Drag::Band(i);
+                        self.drag = Drag::Band(i, None);
                     }
                 }
             }
@@ -844,7 +863,7 @@ impl App {
     }
 
     fn wheel(&mut self, x: f32, y: f32, delta: i16) {
-        if !self.layout.eq || !self.graph().0.contains(x, y) {
+        if !self.layout.eq || self.layout.fixed_eq || !self.graph().0.contains(x, y) {
             return;
         }
         let Some(i) = self.sel.or_else(|| self.nearest_band(x, y)) else { return };
@@ -1195,18 +1214,16 @@ impl App {
     }
 
     fn paint_eq(&mut self, d: &Draw, c: R, fill: &ID2D1LinearGradientBrush) {
+        let fixed = self.layout.fixed_eq;
+        let mut bands = self.settings.eq_bands(fixed);
+        if let Drag::Band(i, Some(band)) = self.drag {
+            bands.to_mut()[i] = band;
+        }
         self.card(d, c, t().equalizer, "\u{E9E9}");
         let graph = self.graph();
         let (gr, fx, gy) = (graph.0, |f| graph.fx(f), |g| graph.gy(g));
         // Selected band readout, or help
-        let info = match self.sel {
-            Some(i) => {
-                let (f, g, q, k) = self.settings.eq[i];
-                let hz = if f >= 1000.0 { format!("{:.1} kHz", f / 1000.0) } else { format!("{f:.0} Hz") };
-                format!("{} {}  ·  {hz}  ·  {g:+.1} dB  ·  Q {q:.2}{}", t().band, i + 1, if k == 1 { "  ·  SHELF" } else { "" })
-            }
-            None => t().eq_help.into(),
-        };
+        let info = self.sel.map_or_else(|| self.settings.eq_help(fixed).into(), |i| eq::band_info(i, bands[i], fixed));
         d.text(&info, &self.fonts.small_r, R::new(c.x0 + 300.0, c.y0 + 17.0, c.x1 - 18.0, c.y0 + 37.0), if self.sel.is_some() { RED_HI } else { MUTED });
 
         let surround_on = self.status.map_or(self.settings.surround.unwrap_or(false), |s| s.surround);
@@ -1219,8 +1236,9 @@ impl App {
         }
 
         // Grid and out-of-range zones
-        d.rect(R::new(gr.x0, gy(G_VIEW), gr.x1, gy(GAIN_LIMIT)), rgb(0x101013, 1.0));
-        d.rect(R::new(gr.x0, gy(-GAIN_LIMIT), gr.x1, gy(-G_VIEW)), rgb(0x101013, 1.0));
+        let gain_limit = if fixed { FIXED_GAIN_LIMIT } else { GAIN_LIMIT };
+        d.rect(R::new(gr.x0, gy(G_VIEW), gr.x1, gy(gain_limit)), rgb(0x101013, 1.0));
+        d.rect(R::new(gr.x0, gy(-gain_limit), gr.x1, gy(-G_VIEW)), rgb(0x101013, 1.0));
         for g in [-12.0f32, -6.0, 0.0, 6.0, 12.0] {
             let y = gy(g);
             d.line(gr.x0, y, gr.x1, y, if g == 0.0 { DIM } else { GRID }, 1.0);
@@ -1240,7 +1258,7 @@ impl App {
             .zip(&self.curve)
             .map(|(&f, &db)| v(fx(f), gy(db.clamp(-G_VIEW, G_VIEW))))
             .collect();
-        if let (Ok(area), Ok(line)) = (self.path(&pts, Some(gy(0.0))), self.path(&pts, None)) {
+        if !fixed && let (Ok(area), Ok(line)) = (self.path(&pts, Some(gy(0.0))), self.path(&pts, None)) {
             unsafe {
                 d.rt.FillGeometry(&area, fill, None::<&ID2D1Brush>);
             }
@@ -1248,7 +1266,7 @@ impl App {
             d.geometry(&line, alpha(RED, 0.25), 5.0);
             d.geometry(&line, RED_HI, 2.2);
         }
-        for (i, &(f, g, _, _)) in self.settings.eq.iter().enumerate() {
+        for (i, &(f, g, _, _)) in bands.iter().enumerate() {
             let (x, y) = (fx(f), gy(g));
             let selected = self.sel == Some(i);
             if selected {
@@ -1292,7 +1310,7 @@ impl App {
         let name = t().presets[i];
         {
             let radius = (chip.y1 - chip.y0) / 2.0;
-            let active = self.settings.preset == Some(i);
+            let active = self.settings.selected_preset(self.layout.fixed_eq) == Some(i);
             if active {
                 d.glow_round(chip, radius, RED, 0.35);
                 d.round(chip, radius, RED);
@@ -1414,12 +1432,12 @@ impl App {
                 Some(0)
             }
             WM_LBUTTONUP => {
-                self.end_drag();
+                self.end_drag(true);
                 Some(0)
             }
             // Another window took the mouse mid-drag (Alt+Tab, a notification...)
             WM_CAPTURECHANGED => {
-                self.end_drag();
+                self.end_drag(false);
                 Some(0)
             }
             WM_MOUSEWHEEL => {

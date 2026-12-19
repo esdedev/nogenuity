@@ -1,6 +1,6 @@
 # Nogenuity
 
-**Control libre para auriculares HyperX en Windows y Linux, sin NGENUITY.** Probado con los Cloud Alpha S; [una docena de modelos más](#hardware-compatible) ya están como experimentales, sobre todo los que el nuevo NGENUITY de HyperX deja de soportar.
+**Control libre para auriculares HyperX en Windows y Linux, sin NGENUITY.** Probado con los Cloud Alpha S y los Cloud III S Wireless. Consulta la [tabla de compatibilidad](#hardware-compatible) por modelo y sistema operativo.
 
 > Nogenuity es un proyecto independiente de la comunidad, no lo hace ni lo respalda HyperX ni HP. Ver [Aviso legal](#aviso-legal).
 
@@ -12,9 +12,9 @@
 
 - **Se adapta a los cascos que conectes**: reconoce el modelo por su ID USB y enseña solo lo que ese modelo
   puede hacer.
-- **Ecualizador**: EQ paramétrico de 10 bandas con la curva de respuesta en directo. Arrastra los puntos,
-  usa la rueda para la Q y haz doble clic para volver a 0 dB. Trae 9 presets: Plano, Graves, Pasos, Voz,
-  Música, Cine, Brillante, Cálido y Suave.
+- **Ecualizador** con nueve preajustes. Arrastra una banda para ajustar su ganancia y haz doble clic
+  para volver a 0 dB. Los Cloud III S Wireless tienen diez frecuencias fijas. En los modelos con EQ
+  paramétrico también puedes mover las frecuencias y ajustar la Q con la rueda del ratón.
 - Interruptores de **sonido envolvente 7.1** y **mic monitoring** (escucharte en los cascos).
 - **Batería y carga** en la cabecera en los inalámbricos, y **CASCOS APAGADOS** cuando solo está el receptor
   USB.
@@ -48,6 +48,7 @@ directamente con los cascos, con el protocolo documentado en [docs/PROTOCOL.md](
 | HyperX Cloud Flight Wireless | `0951:16C4`, `0951:1723`, `03F0:0E90` | — | — | Batería y carga, cascos apagados |
 | HyperX Cloud Stinger Core Wireless | `0951:170B` | — | ⚠️ | Batería y carga, cascos apagados |
 | HyperX Cloud III Wireless | `03F0:0C9D`, `03F0:05B7`, `03F0:0E9D`, `03F0:06B7` | — | — | Batería y carga, estado del micro, mic monitoring y su volumen, apagado automático, cascos apagados |
+| HyperX Cloud III S Wireless (receptor de 2,4 GHz) | `03F0:02CC`, `03F0:06BE` | ✔ (`02CC`), — (`06BE`) | — | EQ de 10 bandas en los cascos, batería y carga, estado del micro, mic monitoring y su volumen (`02CC`), apagado automático, avisos de voz, cascos apagados. Véase la [compatibilidad USB en Linux](docs/PROTOCOL.md#cloud-iii-s-wireless). |
 | HyperX Cloud II Core Wireless | `03F0:0995`, `03F0:069F` | — | — | Batería y carga, estado del micro, mic monitoring y su volumen, apagado automático, cascos apagados |
 | HyperX Cloud Stinger 2 Wireless | `03F0:0D93` | — | — | Batería y carga, mic monitoring, apagado automático, cascos apagados |
 | HyperX Cloud III (con cable) | `03F0:089D`, `03F0:03CC`, `03F0:0ACE` | — | — | Mic monitoring y su nivel |
@@ -155,8 +156,8 @@ cargo build --release
 
 ## Notas
 
-- El EQ solo funciona con el **7.1 encendido**, porque va dentro del DSP del envolvente. La app te lo
-  recuerda.
+- En los auriculares que ejecutan el EQ en el DSP de sonido envolvente, la app te pide activar el **7.1**.
+  El EQ de los Cloud III S Wireless funciona independientemente del sonido espacial.
 - Los ajustes y registros (`settings.txt`, `hid.log`, `crash.log`) están en `%APPDATA%\Nogenuity` en
   Windows y en `~/.config/nogenuity` en Linux.
 - Si la caja de control deja de responder, la app la recupera sola (ver

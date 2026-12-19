@@ -6,15 +6,16 @@ pub const F_MIN: f32 = 20.0;
 pub const F_MAX: f32 = 20_000.0;
 /// Per-band gain limit: never exceeded, even though the graph shows ±12 dB.
 pub const GAIN_LIMIT: f32 = 9.0;
+pub const FIXED_GAIN_LIMIT: f32 = 8.0;
 pub const Q_MIN: f32 = 0.2;
 pub const Q_MAX: f32 = 5.0;
 const FS: f64 = 48_000.0;
 
 /// Octave bands for the presets.
-const GRID: [f32; 10] = [32., 64., 125., 250., 500., 1000., 2000., 4000., 8000., 16000.];
+pub const GRID: [f32; 10] = [32., 64., 125., 250., 500., 1000., 2000., 4000., 8000., 16000.];
 
 /// 10-band peaking preset (Q 1) on the octave bands, with these gains in dB.
-const fn octaves(gains: [f32; 10]) -> [Band; 10] {
+pub const fn octaves(gains: [f32; 10]) -> [Band; 10] {
     let mut bands = [(0., 0., 1., 0); 10];
     let mut i = 0;
     while i < 10 {
@@ -22,6 +23,22 @@ const fn octaves(gains: [f32; 10]) -> [Band; 10] {
         i += 1;
     }
     bands
+}
+
+/// Selected band readout shared by the Windows and Linux EQ editors.
+pub fn band_info(i: usize, (f, g, q, kind): Band, fixed: bool) -> String {
+    let hz = if f >= 1000.0 { format!("{:.1} kHz", f / 1000.0) } else { format!("{f:.0} Hz") };
+    let mut info = format!("{} {}  ·  {hz}  ·  {g:+.1} dB", crate::i18n::t().band, i + 1);
+    if !fixed {
+        info += &format!("  ·  Q {q:.2}{}", if kind == 1 { "  ·  SHELF" } else { "" });
+    }
+    info
+}
+
+pub fn dragged_band((freq, _, q, kind): Band, fixed: bool, x_hz: f32, y_db: f32) -> Band {
+    let limit = if fixed { FIXED_GAIN_LIMIT } else { GAIN_LIMIT };
+    let gain = ((y_db * 2.0).round() / 2.0).clamp(-limit, limit);
+    (if fixed { freq } else { x_hz.round() }, gain, q, kind)
 }
 
 /// Built-in presets, in the order of `i18n::Tr::presets`. The first one is flat.
