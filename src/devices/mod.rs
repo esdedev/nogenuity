@@ -6,6 +6,7 @@ mod alpha_s;
 mod basic;
 mod classic;
 mod cloud3_wired;
+mod cloud3s_wireless;
 mod demo;
 mod every;
 mod wireless;
@@ -24,8 +25,10 @@ pub struct Caps {
     pub sidetone: bool,
     /// The state says whether the mic is muted (muted on the headset or box itself).
     pub mic_mute_status: bool,
-    /// Parametric EQ bands (0 = no EQ).
+    /// EQ bands (0 = no EQ).
     pub eq_bands: u8,
+    /// The EQ uses fixed octave frequencies and adjustable gain only.
+    pub fixed_eq: bool,
     /// The EQ is only audible with 7.1 on (it runs inside its DSP).
     pub eq_needs_surround: bool,
     /// The state includes the control box game and chat levels.
@@ -51,6 +54,7 @@ impl Caps {
         sidetone: false,
         mic_mute_status: false,
         eq_bands: 0,
+        fixed_eq: false,
         eq_needs_surround: false,
         box_levels: false,
         game_chat_outputs: None,
@@ -192,6 +196,8 @@ pub const MODELS: &[&Model] = &[
     &wireless::CLOUD_III_WIRELESS_2,
     &wireless::CLOUD_III_WIRELESS_3,
     &wireless::CLOUD_III_WIRELESS_4,
+    &cloud3s_wireless::MODEL,
+    &cloud3s_wireless::MODEL_06BE,
     &wireless::CLOUD_II_CORE_WIRELESS,
     &wireless::CLOUD_II_CORE_WIRELESS_2,
     &cloud3_wired::CLOUD_III,

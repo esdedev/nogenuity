@@ -18,7 +18,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedPixelBuffer, SharedString, Ti
 use crate::audio::GameChat;
 use crate::balance::Move;
 use crate::backend::{Backend, Cmd, Event};
-use crate::eq::{self, F_MAX, F_MIN, GAIN_LIMIT, PRESETS, Q_MAX, Q_MIN};
+use crate::eq::{self, F_MAX, F_MIN, Q_MAX, Q_MIN};
 use crate::devices::{self, Band, Status};
 use crate::i18n::t;
 use crate::layout::{auto_off_chips, level_share, level_text, Frame, Layout, Rect};
@@ -162,6 +162,7 @@ slint::slint! {
         in property <string> log-text;
         in property <string> band-info;
         in property <bool> band-selected;
+        in property <bool> fixed-eq;
         in property <bool> eq-warn;
         in property <string> curve;
         in property <string> area;
@@ -181,6 +182,7 @@ slint::slint! {
         callback balance-reset();
         callback band-pressed(int);
         callback band-dragged(int, length, length);
+        callback band-released(bool);
         callback band-reset(int);
         callback band-wheel(int, float);
         callback graph-clicked();
@@ -478,9 +480,9 @@ slint::slint! {
 
             graph := Rectangle {
                 x: 44px; y: 52px; width: 658px; height: 204px;
-                // Outside the range the box supports (±9 dB)
-                Rectangle { y: 0px; height: 25.5px; background: #101013; }
-                Rectangle { y: 178.5px; height: 25.5px; background: #101013; }
+                // Outside the range the model supports (±8 or ±9 dB)
+                Rectangle { y: 0px; height: root.fixed-eq ? 34px : 25.5px; background: #101013; }
+                Rectangle { height: root.fixed-eq ? 34px : 25.5px; y: graph.height - self.height; background: #101013; }
                 for g in [12, 6, 0, -6, -12]: Rectangle {
                     y: (12 - g) / 24 * 204px; height: 1px;
                     background: g == 0 ? #55555d : #1e1e24;
@@ -526,6 +528,10 @@ slint::slint! {
                         pointer-event(ev) => {
                             if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
                                 root.band-pressed(i);
+                            } else if (ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left) {
+                                root.band-released(true);
+                            } else if (ev.kind == PointerEventKind.cancel) {
+                                root.band-released(false);
                             }
                         }
                         moved => {
@@ -680,6 +686,7 @@ struct App {
     /// minimized
     minimized_at: Option<Instant>,
     sel: Option<usize>,
+    band_drag: Option<(usize, Band)>,
     /// Mic monitoring volume while dragging the bar (sent on release)
     level_drag: Option<u8>,
     freqs: Vec<f32>,
@@ -734,6 +741,7 @@ impl App {
         while let Ok(e) = self.events.try_recv() {
             match e {
                 Event::Connected { model, firmware } => {
+                    self.band_drag = None;
                     self.conn = Conn::Connected(firmware);
                     self.log = model.name.into();
                     self.model = Some(model);
@@ -747,6 +755,7 @@ impl App {
                     self.conn = Conn::Disconnected;
                     self.status = None;
                     self.level_drag = None;
+                    self.band_drag = None;
                     if !self.granting {
                         self.log = match (sys::needs_udev_rule(), self.granted) {
                             (true, true) => t().access_still_denied,
@@ -818,20 +827,26 @@ impl App {
     }
 
     fn set_band(&mut self, i: usize, band: Band) {
-        self.settings.eq[i] = band;
-        self.settings.preset = None;
-        self.backend.band(i, band);
+        let fixed = self.layout.fixed_eq;
+        if !self.settings.set_eq_band(fixed, i, band) {
+            return;
+        }
         self.update_on_connect();
+        if fixed {
+            self.backend.send(Cmd::Eq { bands: self.settings.eq_bands(fixed).into_owned(), fixed });
+        } else {
+            self.backend.band(i, band);
+        }
         self.schedule_save();
         self.refresh();
     }
 
     fn apply_preset(&mut self, i: usize) {
-        self.settings.eq = PRESETS[i].to_vec();
-        self.settings.preset = Some(i);
+        let fixed = self.layout.fixed_eq;
+        self.settings.set_preset(fixed, i);
         self.sel = None;
-        self.backend.send(Cmd::Eq(self.settings.eq.clone()));
         self.update_on_connect();
+        self.backend.send(Cmd::Eq { bands: self.settings.eq_bands(fixed).into_owned(), fixed });
         self.schedule_save();
         self.refresh();
     }
@@ -1093,15 +1108,14 @@ impl App {
             .into(),
         );
 
+        let fixed = self.layout.fixed_eq;
+        let mut bands = self.settings.eq_bands(fixed);
+        if let Some((i, band)) = self.band_drag {
+            bands.to_mut()[i] = band;
+        }
+        w.set_fixed_eq(fixed);
         w.set_band_selected(self.sel.is_some());
-        w.set_band_info(match self.sel {
-            Some(i) => {
-                let (f, g, q, k) = self.settings.eq[i];
-                let hz = if f >= 1000.0 { format!("{:.1} kHz", f / 1000.0) } else { format!("{f:.0} Hz") };
-                format!("{} {}  ·  {hz}  ·  {g:+.1} dB  ·  Q {q:.2}{}", tr.band, i + 1, if k == 1 { "  ·  SHELF" } else { "" }).into()
-            }
-            None => tr.eq_help.into(),
-        });
+        w.set_band_info(self.sel.map_or_else(|| self.settings.eq_help(fixed).into(), |i| eq::band_info(i, bands[i], fixed).into()));
 
         // Curve and fill
         let resp = eq::response_db(&self.settings.eq, &self.freqs);
@@ -1112,12 +1126,10 @@ impl App {
         }
         let zero = gy(0.0);
         let area = format!("M {:.1} {zero:.1} L{} L {:.1} {zero:.1} Z", pts[0].0, &curve[1..], pts[pts.len() - 1].0);
-        w.set_curve(curve.into());
-        w.set_area(area.into());
+        w.set_curve(if fixed { "".into() } else { curve.into() });
+        w.set_area(if fixed { "".into() } else { area.into() });
 
-        let points: Vec<BandPoint> = self
-            .settings
-            .eq
+        let points: Vec<BandPoint> = bands
             .iter()
             .enumerate()
             .map(|(i, &(f, g, _, _))| BandPoint {
@@ -1134,7 +1146,7 @@ impl App {
             .enumerate()
             .map(|(i, name)| Chip {
                 name: name.to_uppercase().into(),
-                active: self.settings.preset == Some(i),
+                active: self.settings.selected_preset(fixed) == Some(i),
             })
             .collect();
         sync_model(&self.chips, chips);
@@ -1384,16 +1396,33 @@ pub fn run(start_hidden: bool) {
     }));
     window.on_band_dragged(|i, x, y| with_app(|a| {
         let i = i as usize;
-        let (_, _, q, kind) = a.settings.eq[i];
-        let g = ((yg(y) * 2.0).round() / 2.0).clamp(-GAIN_LIMIT, GAIN_LIMIT);
-        a.set_band(i, (xf(x).round(), g, q, kind));
+        let fixed = a.layout.fixed_eq;
+        let band = a.settings.eq_bands(fixed)[i];
+        let band = eq::dragged_band(band, fixed, xf(x), yg(y));
+        if fixed {
+            a.band_drag = Some((i, band));
+            a.refresh();
+        } else {
+            a.set_band(i, band);
+        }
+    }));
+    window.on_band_released(|apply| with_app(|a| {
+        if let Some((i, band)) = a.band_drag.take() {
+            if apply {
+                a.set_band(i, band);
+            }
+            a.refresh();
+        }
     }));
     window.on_band_reset(|i| with_app(|a| {
         let i = i as usize;
-        let (f, _, q, k) = a.settings.eq[i];
+        let (f, _, q, k) = a.settings.eq_bands(a.layout.fixed_eq)[i];
         a.set_band(i, (f, 0.0, q, k));
     }));
     window.on_band_wheel(|i, dy| with_app(|a| {
+        if a.layout.fixed_eq {
+            return;
+        }
         let i = i as usize;
         let (f, g, q, k) = a.settings.eq[i];
         let factor = if dy > 0.0 { 1.15 } else { 1.0 / 1.15 };
@@ -1431,6 +1460,7 @@ pub fn run(start_hidden: bool) {
         parked_at: None,
         minimized_at: None,
         sel: None,
+        band_drag: None,
         level_drag: None,
         freqs,
         autostart: settings::autostart_enabled(),

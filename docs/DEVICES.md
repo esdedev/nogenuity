@@ -24,10 +24,10 @@ Status legend:
 | Cloud Stinger 2 Wireless | | ✔ | Wireless control set (DTS) | `03F0:0D93` | **Experimental** (battery, mic monitoring, auto power-off) | [#3](../../../issues/3) |
 | Cloud III Wireless | ✔ | | Wireless control set (`66`) | `03F0:05B7`, `03F0:0C9D`, `03F0:06B7`, `03F0:0E9D` | **Experimental** (battery, mic, mic monitoring and level, auto power-off) | [#3](../../../issues/3) |
 | Cloud III (wired) | ✔ | | Feature `20` | `03F0:089D`, `03F0:03CC`, `03F0:0ACE` | **Experimental** (mic monitoring and level) | [#3](../../../issues/3) |
+| Cloud III S Wireless | ✔ | | Output `0C` | `03F0:02CC`, `03F0:06BE` (2.4 GHz receivers) | `02CC` tested on Windows. `06BE` and Linux hardware support are experimental. | [#5](../../../issues/5) |
 | Cloud MIX 2 | | ✔ | MIX | `03F0:0FAE` | Researched | [#4](../../../issues/4) |
 | Cloud MIX Buds | | ✔ | MIX | `03F0:078A` | Researched | [#4](../../../issues/4) |
 | Cloud MIX Buds 2 | | ✔ | MIX | `03F0:039E` | Researched | [#4](../../../issues/4) |
-| Cloud III S Wireless | ✔ | | Universal | `03F0:06BE`, `03F0:05BE`, `03F0:01CC`, `03F0:02CC` | Researched | [#5](../../../issues/5) |
 | Cloud Flight 2 Wireless | ✔ | | Universal | `03F0:0AC1`, `03F0:0BC1`, `03F0:06C1`, `03F0:0CC1` | Researched | [#5](../../../issues/5) |
 | Cloud Alpha 2 Wireless | ✔ | | Universal? | `03F0:0ABE`, `03F0:0BBE`, `03F0:08BE` | Not started | — |
 | Cloud Flight Wireless | | ✔ | Basic | `0951:16C4`, `0951:1723`, `03F0:0E90` | **Experimental** (battery, headset off) | [#6](../../../issues/6) |
@@ -47,6 +47,7 @@ Models with the same command set almost certainly share a protocol and are imple
 | **Classic DSP** | 7.1 virtual surround, 10-band parametric EQ, sidetone, battery (wireless models) | Same DSP commands as the Cloud Alpha S, documented in [PROTOCOL.md](PROTOCOL.md) |
 | **Wireless control set** | Battery and charging, auto shutdown, mic mute, sidetone on/off and volume, voice prompts, connection state | Same commands on several models, with different headers (see [PROTOCOL.md](PROTOCOL.md)); the Cloud III Wireless / Cloud II Core Wireless use their own `66` set |
 | **Feature `20`** | Mic monitoring | Cloud III (wired) |
+| **Output `0C`** | Onboard EQ, battery, mic mute status, mic monitoring, auto power-off, voice prompts, connection state | [Cloud III S Wireless](PROTOCOL.md#cloud-iii-s-wireless) |
 | **MIX** | Active noise cancellation and level, EQ preset, low-latency mode, battery per earbud and case | |
 | **Universal** | Generic audio settings, onboard EQ, battery, sleep time, 3-in-1 dongle | The protocol of newer HyperX devices (also mice and keyboards) |
 | **Basic** | Battery and connection state | Few or no controls; some wired models don't need an app at all |
@@ -73,7 +74,7 @@ The control interface is written as in the Windows HID path: `MI_xx` is the USB 
 | Cloud MIX Buds | `03F0:078A` | `MI_03&Col04` (+ `Col05` notifications) | — |
 | Cloud MIX Buds 2 | `03F0:039E` | `MI_03&Col05` | — |
 | Cloud MIX 2 | `03F0:0FAE` | `MI_03&Col06` | — |
-| Cloud III S Wireless | `03F0:06BE` | `MI_03&Col05` | — |
+| Cloud III S Wireless | `03F0:02CC`, `03F0:06BE` | `MI_03&Col05`, usage page `0x01C0`, usage 1 | [Protocol](PROTOCOL.md#cloud-iii-s-wireless) |
 | Cloud Flight 2 Wireless | `03F0:0AC1` | `MI_03&Col04` (Universal protocol) | — |
 | Cloud Alpha 2 Wireless | `03F0:0ABE`, `03F0:0BBE`, `03F0:08BE` | — | HeadsetControl (`0ABE`, `08BE`) |
 | Cloud Flight Wireless | `0951:16C4`, `0951:1723`, `03F0:0E90` | `MI_03&Col03` | HeadsetControl (`16C4`, `1723`) |

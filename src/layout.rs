@@ -19,6 +19,7 @@ pub struct Layout {
     pub sidetone: bool,
     pub surround: bool,
     pub eq: bool,
+    pub fixed_eq: bool,
     /// Notice that the EQ is only audible with 7.1.
     pub eq_needs_surround: bool,
     pub battery: bool,
@@ -41,6 +42,7 @@ impl Layout {
             sidetone: c.sidetone,
             surround: c.surround,
             eq: c.eq_bands > 0,
+            fixed_eq: c.fixed_eq,
             eq_needs_surround: c.eq_needs_surround,
             battery: c.battery,
             sidetone_level: c.sidetone_level_max > 0,

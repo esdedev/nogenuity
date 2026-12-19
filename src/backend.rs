@@ -24,7 +24,7 @@ pub enum Cmd {
     SidetoneLevel(u8),
     AutoOff(u8),
     VoicePrompts(bool),
-    Eq(Vec<Band>),
+    Eq { bands: Vec<Band>, fixed: bool },
     Bands,
     Refresh,
 }
@@ -44,6 +44,7 @@ pub enum Event {
 #[derive(Clone)]
 pub struct OnConnect {
     pub eq: Vec<Band>,
+    pub fixed_eq: Option<[f32; 10]>,
     pub surround: Option<bool>,
     pub sidetone: Option<bool>,
     pub sidetone_level: Option<u8>,
@@ -128,7 +129,11 @@ fn apply_on_connect(dev: &dyn Headset, ctx: &Ctx, prefs: &OnConnect) -> Result<(
             dev.set_voice_prompts(on)?;
         }
     }
-    if caps.eq_bands > 0 {
+    if caps.fixed_eq {
+        if let Some(gains) = prefs.fixed_eq && dev.eq(&crate::eq::octaves(gains))? {
+            ctx.emit(Event::Log(t().eq_sent.into()));
+        }
+    } else if caps.eq_bands > 0 {
         let ok = dev.eq(&prefs.eq)?;
         ctx.emit(Event::Log(if ok { t().saved_eq_applied } else { t().eq_not_confirmed }.into()));
     }
@@ -197,13 +202,19 @@ fn worker(ctx: Ctx, cmds: Receiver<Cmd>, pending: Arc<Mutex<BTreeMap<usize, Band
                 Cmd::SidetoneLevel(level) => d.set_sidetone_level(level)?,
                 Cmd::AutoOff(minutes) => d.set_auto_off(minutes)?,
                 Cmd::VoicePrompts(on) => d.set_voice_prompts(on)?,
-                Cmd::Eq(bands) => {
-                    let ok = d.eq(&bands)?;
-                    ctx.emit(Event::Log(if ok { t().eq_applied } else { t().eq_not_confirmed }.into()));
+                Cmd::Eq { bands, fixed } => {
+                    if d.model().caps.fixed_eq == fixed {
+                        let ok = d.eq(&bands)?;
+                        let sent = if fixed { t().eq_sent } else { t().eq_applied };
+                        ctx.emit(Event::Log(if ok { sent } else { t().eq_not_confirmed }.into()));
+                    }
                     return Ok(false);
                 }
                 Cmd::Bands => {
                     let bands = std::mem::take(&mut *pending.lock().unwrap());
+                    if d.model().caps.fixed_eq {
+                        return Ok(false);
+                    }
                     let mut ok = true;
                     for (i, b) in bands {
                         ok &= d.eq_band(i, b)?;
